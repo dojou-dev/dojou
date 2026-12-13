@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/adrg/xdg"
+	api "github.com/dojou-dev/dojou/api/enginev1"
 	"github.com/dojou-dev/dojou/internal/engine"
 )
 
@@ -33,7 +34,7 @@ func TestEngineSelection(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("inspection created a config file")
 	}
-	if err := selectEngine(path, "karukan"); err != nil {
+	if _, err := selectEngine(path, "karukan"); err != nil {
 		t.Fatal(err)
 	}
 	if cfg, err := readConfig(path, false); err != nil || cfg.Engine != "karukan" {
@@ -46,7 +47,7 @@ func TestEngineSelection(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, name := range []string{"mozc", "karukan", "mozc"} {
 		wg.Go(func() {
-			if err := selectEngine(link, name); err != nil {
+			if _, err := selectEngine(link, name); err != nil {
 				t.Error(err)
 			}
 		})
@@ -61,7 +62,7 @@ func TestEngineSelection(t *testing.T) {
 	if err := os.WriteFile(path, []byte("engine = ["), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := selectEngine(path, "mozc"); err == nil {
+	if _, err := selectEngine(path, "mozc"); err == nil {
 		t.Fatal("accepted invalid config")
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "engine = [" {
@@ -78,22 +79,12 @@ func TestEngineCommands(t *testing.T) {
 	socket := filepath.Join(home, "absent.sock")
 	run := func(args ...string) (string, error) {
 		t.Helper()
-		file, err := os.CreateTemp(home, "output")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer file.Close()
-		original := os.Stdout
-		os.Stdout = file
-		defer func() { os.Stdout = original }()
-		err = runEngine(args, socket)
-		data, readErr := os.ReadFile(file.Name())
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-		return string(data), err
+		return captureEngineOutput(t, func() error { return runEngine(args, socket) })
 	}
-	if out, err := run(); err != nil || !strings.Contains(out, "dojou is stopped.") || !strings.Contains(out, "Next start: mozc") {
+	if out, err := run("--help"); err != nil || !strings.Contains(out, "dojou engine use karukan") {
+		t.Fatalf("help: %s %v", out, err)
+	}
+	if out, err := run(); err != nil || !strings.Contains(out, "Current engine: none (dojou is stopped)") || !strings.Contains(out, "Next start: mozc") {
 		t.Fatalf("offline list: %s %v", out, err)
 	}
 	if _, err := run("use", "unknown"); err == nil {
@@ -117,7 +108,23 @@ func TestEngineCommands(t *testing.T) {
 	if out, err := run("use", "karukan"); err != nil || !strings.Contains(out, "brew services start dojou") {
 		t.Fatalf("use: %s %v", out, err)
 	}
-	if out, err := run("doctor"); err == nil || !strings.Contains(out, "FAIL") {
+	if out, err := run("use", "karukan"); err != nil || !strings.Contains(out, "Already selected karukan") {
+		t.Fatalf("repeat: %s %v", out, err)
+	}
+	for _, name := range []string{"mozc", "karukan"} {
+		current := &api.Runtime{Name: name}
+		out, err := captureEngineOutput(t, func() error {
+			return useEngine(configPath(), "karukan", current, nil)
+		})
+		if err != nil || strings.Contains(out, "restart dojou") != (name == "mozc") ||
+			strings.Contains(out, "Already using karukan") != (name == "karukan") {
+			t.Fatalf("using %s: %s %v", name, out, err)
+		}
+	}
+	if out, err := run("info"); err != nil || !strings.Contains(out, "Next start") {
+		t.Fatalf("info: %s %v", out, err)
+	}
+	if out, err := run("doctor"); err == nil || !strings.Contains(out, "FAIL") || !strings.Contains(out, "Errors: 1") {
 		t.Fatalf("doctor: %s %v", out, err)
 	}
 }
@@ -135,5 +142,48 @@ func TestEngineReport(t *testing.T) {
 	r.Check("FAIL", "missing model")
 	if r.Status() != "error" || doctor(r, "", "install", nil, nil) == nil {
 		t.Fatal("diagnosis missed error")
+	}
+}
+
+func captureEngineOutput(t *testing.T, run func() error) (string, error) {
+	t.Helper()
+	file, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	original := os.Stdout
+	os.Stdout = file
+	defer func() { os.Stdout = original }()
+	err = run()
+	data, readErr := os.ReadFile(file.Name())
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if strings.Contains(string(data), "\033[") {
+		t.Fatal("ANSI escape in redirected output")
+	}
+	return string(data), err
+}
+
+func TestEngineListCurrent(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	ready := true
+	current := &api.Runtime{Name: "mozc", Ready: &ready, Cached: true}
+	out, err := captureEngineOutput(t, func() error {
+		printEngines(current, config{Engine: "mozc"}, nil, nil)
+		return nil
+	})
+	if err != nil || !strings.Contains(out, "Current engine: mozc") || strings.Contains(out, "Next start:") || !strings.Contains(out, "Last known: ready") {
+		t.Fatal(out, err)
+	}
+	current.Cached = false
+	r := engine.Report{Name: "mozc", Ready: &ready}
+	if got := engineStatus(r, current); got != "✓ Ready" {
+		t.Fatal(got)
+	}
+	r.Ready = nil
+	if got := engineStatus(r, current); got != "Unverified" {
+		t.Fatal(got)
 	}
 }

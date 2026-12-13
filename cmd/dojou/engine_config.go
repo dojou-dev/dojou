@@ -53,48 +53,48 @@ func editSelection(path string, data []byte, name string) ([]byte, error) {
 	return edited, nil
 }
 
-func selectEngine(path, name string) error {
+func selectEngine(path, name string) (changed bool, err error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err == nil {
 		path = resolved
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return false, err
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return false, err
 	}
 	// Lock the parent across read/modify/rename, even when config.toml is absent.
 	lock, err := os.Open(dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
+		return false, err
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		data, err := editSelection(path, []byte(defaultConfig), name)
 		if err != nil {
-			return err
+			return false, err
 		}
-		return publishConfig(path, data)
+		return name != defaultEngine, publishConfig(path, data)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("expected a regular configuration file: %s", path)
+		return false, fmt.Errorf("expected a regular configuration file: %s", path)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	edited, err := editSelection(path, data, name)
 	if err != nil || bytes.Equal(edited, data) {
-		return err
+		return false, err
 	}
-	return fileio.Replace(path, edited, info.Mode().Perm())
+	return true, fileio.Replace(path, edited, info.Mode().Perm())
 }

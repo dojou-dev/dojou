@@ -84,7 +84,10 @@ func TestEngineCommands(t *testing.T) {
 	if out, err := run("--help"); err != nil || !strings.Contains(out, "dojou engine use karukan") {
 		t.Fatalf("help: %s %v", out, err)
 	}
-	if out, err := run(); err != nil || !strings.Contains(out, "Current engine: none (dojou is stopped)") || !strings.Contains(out, "Next start: mozc") {
+	if out, err := run(); err != nil || out != "none (dojou is stopped)\n" {
+		t.Fatalf("offline engine: %s %v", out, err)
+	}
+	if out, err := run("list"); err != nil || strings.Contains(out, "* ") || !strings.Contains(out, "dojou is stopped") || !strings.Contains(out, "Next start: mozc") {
 		t.Fatalf("offline list: %s %v", out, err)
 	}
 	if _, err := run("use", "unknown"); err == nil {
@@ -171,10 +174,16 @@ func TestEngineListCurrent(t *testing.T) {
 	ready := true
 	current := &api.Runtime{Name: "mozc", Ready: &ready, Cached: true}
 	out, err := captureEngineOutput(t, func() error {
+		return printCurrentEngine(current, nil)
+	})
+	if err != nil || out != "mozc\n" {
+		t.Fatal(out, err)
+	}
+	out, err = captureEngineOutput(t, func() error {
 		printEngines(current, config{Engine: "mozc"}, nil, nil)
 		return nil
 	})
-	if err != nil || !strings.Contains(out, "Current engine: mozc") || strings.Contains(out, "Next start:") || !strings.Contains(out, "Last known: ready") {
+	if err != nil || strings.Contains(out, "Current engine:") || !strings.Contains(out, "\n* mozc ") || strings.Contains(out, "* karukan") || strings.Contains(out, "Next start:") || !strings.Contains(out, "Last known: ready") {
 		t.Fatal(out, err)
 	}
 	current.Cached = false

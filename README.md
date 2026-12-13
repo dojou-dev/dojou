@@ -43,9 +43,12 @@ dojou dict list
 dojou dict sync
 ```
 
-使用中のエンジンを確認し、準備済みの Karukan を選択します。dojou を再起動すると Karukan に切り替わります。
+`dojou engine` は使用中のエンジン名を表示します。`dojou engine list` では使用中のエンジンに `*` が付きます。
+
+準備済みの Karukan を選択します。dojou を再起動すると Karukan に切り替わります。
 
 ```sh
+dojou engine
 dojou engine info
 dojou engine doctor karukan
 dojou engine use karukan

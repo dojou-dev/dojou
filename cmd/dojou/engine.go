@@ -29,7 +29,8 @@ var engineUsage = `Manage conversion engines.
 
 Usage: dojou engine [command]
 
-  list             Show current and installed engines (default)
+  (no command)     Print the current engine name
+  list             List engines (* marks the current engine)
   info [engine]    Show engine details
   use <engine>     Select an engine for the next start
   doctor [engine]  Check configuration and connectivity
@@ -84,9 +85,21 @@ func inspectEngine(name string, detail bool, current *api.Runtime, cfg config) e
 	return mozc.Inspect(ctx, detail, current, cfg.Engines.Mozc)
 }
 
+func printCurrentEngine(current *api.Runtime, err error) error {
+	if err != nil {
+		return fmt.Errorf("cannot query current engine: %w", err)
+	}
+	if current == nil {
+		fmt.Println("none (dojou is stopped)")
+		return nil
+	}
+	fmt.Println(current.Name)
+	return nil
+}
+
 func runEngine(args []string, socket string) error {
 	if len(args) == 0 {
-		args = []string{"list"}
+		return printCurrentEngine(currentEngine(socket, false))
 	}
 	command := args[0]
 	var valid bool
@@ -219,18 +232,16 @@ func engineStatus(r engine.Report, current *api.Runtime) string {
 }
 
 func printEngines(current *api.Runtime, cfg config, cfgErr, rpcErr error) {
-	switch {
-	case rpcErr != nil:
+	if rpcErr != nil {
 		fmt.Println("Current engine: unknown")
-	case current == nil:
-		fmt.Println("Current engine: none (dojou is stopped)")
-	default:
-		fmt.Println("Current engine:", style("1", current.Name))
+	} else if current == nil {
+		fmt.Println("dojou is stopped")
+	} else if !slices.Contains(supportedEngines, current.Name) {
+		fmt.Println("Current engine:", current.Name)
 	}
 	if cfgErr == nil && cfg.Engine != current.GetName() {
 		fmt.Println("Next start:", style("1", cfg.Engine))
 	}
-	fmt.Println()
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(w, "  ENGINE\tVERSION\tSTATUS")
 	installed, selectedInstalled := false, false
@@ -242,7 +253,11 @@ func printEngines(current *api.Runtime, cfg config, cfgErr, rpcErr error) {
 				selectedInstalled = true
 			}
 		}
-		fmt.Fprintf(w, "  %s\t%s\t%s\n", name, r.Version, engineStatus(r, current))
+		marker := " "
+		if name == current.GetName() {
+			marker = "*"
+		}
+		fmt.Fprintf(w, "%s %s\t%s\t%s\n", marker, name, r.Version, engineStatus(r, current))
 	}
 	w.Flush()
 	if rpcErr != nil {

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/adrg/xdg"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -25,6 +26,11 @@ type process struct {
 
 func start(binary string) (*process, error) {
 	cmd := exec.Command(binary)
+	// Homebrew services can pass a literal $HOME. Keep hf-hub's default
+	// cache location when XDG_CACHE_HOME is not configured.
+	if os.Getenv("XDG_CACHE_HOME") != "" {
+		cmd.Env = append(cmd.Environ(), "XDG_CACHE_HOME="+xdg.CacheHome)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

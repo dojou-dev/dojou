@@ -14,7 +14,6 @@ dojou は、入力アプリと変換エンジンをつなぐテキスト入力�
 ## Getting Started
 
 Apple Silicon 搭載の Mac で Homebrew を使ってインストールします。
-初回リリースが tap に反映されるまでは、開発版を `brew install --HEAD dojou-dev/tap/dojou` でインストールしてください。
 
 ```sh
 brew install dojou-dev/tap/dojou  # 安定版

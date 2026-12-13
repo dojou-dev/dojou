@@ -8,12 +8,41 @@ import (
 	"testing"
 	"time"
 
+	"github.com/adrg/xdg"
 	api "github.com/dojou-dev/dojou/api/imev1"
 	"github.com/dojou-dev/dojou/internal/conversion"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
+
+func TestChildCacheHome(t *testing.T) {
+	home := t.TempDir()
+	binary := filepath.Join(home, "show-cache")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s\\n' \"$XDG_CACHE_HOME\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, env, want string }{
+		{"Homebrew service", "$HOME/.cache", filepath.Join(home, ".cache")},
+		{"absolute", "/custom/cache", "/custom/cache"},
+		{"empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(xdg.Reload)
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CACHE_HOME", tc.env)
+			xdg.Reload()
+			child, err := start(binary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer child.stop()
+			if !child.output.Scan() || child.output.Text() != tc.want {
+				t.Fatalf("child XDG_CACHE_HOME = %q, want %q (scan error: %v)", child.output.Text(), tc.want, child.output.Err())
+			}
+		})
+	}
+}
 
 // A stalled child must be reaped even when the client supplied no explicit deadline.
 func TestCancelDiscardsChild(t *testing.T) {
